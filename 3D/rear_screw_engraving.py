@@ -7,6 +7,8 @@ import numpy as np
 from manifold3d import CrossSection, FillRule
 
 ENGRAVING_DEPTH = 0.35
+# Move the five pinout lines together toward the terminal edge.
+PINOUT_OFFSET_Y = -1.40
 PIN_ROWS = (
     ("GD", "TCK", "TMS", "VREF", "nRST", "TDO", "TDI", "NC"),
     ("GD", "GD", "RXD", "TXD", "Uref", "TRST", "3V3", "5V"),
@@ -65,9 +67,9 @@ def engraving_layout(led_x_groups, dip_switch_ys):
     labels = [
         ("USB-C", 0, 25.1, 1.50, 8.0, False),
         ("RESET", -8.65, 3.865, 1.55, 7.5, True),
-        ("JTAG & UART", 0.0, -13.1, 1.72, 19.0, False),
-        ("RS485", -14.23, -20.85, 1.50, 6.8, False),
-        ("CAN", -7.23, -20.85, 1.50, 5.0, False),
+        ("JTAG & UART", 0.0, -13.1 + PINOUT_OFFSET_Y, 1.72, 19.0, False),
+        ("RS485", -14.23, -20.85 + PINOUT_OFFSET_Y, 1.50, 6.8, False),
+        ("CAN", -7.23, -20.85 + PINOUT_OFFSET_Y, 1.50, 5.0, False),
         ("JTAG & UART", 8.42, -28.35, 1.55, 17.0, False),
     ]
     led_pairs = (led_x_groups[0][:2], led_x_groups[0][2:],
@@ -80,9 +82,9 @@ def engraving_layout(led_x_groups, dip_switch_ys):
     labels.extend((word, -8.65, y, 1.56, 16.0, True)
                   for word, y in zip(dip_labels, reversed(dip_switch_ys)))
     for row, y in zip(PIN_ROWS, (-16.30, -18.95)):
-        labels.extend((text, -16.1 + 4.6 * column, y, 1.52, 4.05, False)
+        labels.extend((text, -16.1 + 4.6 * column, y + PINOUT_OFFSET_Y, 1.52, 4.05, False)
                       for column, text in enumerate(row))
-    labels.extend((text, x, -23.15, 1.52, 2.15, False)
+    labels.extend((text, x, -23.15 + PINOUT_OFFSET_Y, 1.52, 2.15, False)
                   for text, x in zip("ABLH", (-15.98, -12.48, -8.98, -5.48)))
 
     outlines = outline_sections(label[0] for label in labels)

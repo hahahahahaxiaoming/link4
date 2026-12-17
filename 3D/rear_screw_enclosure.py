@@ -53,7 +53,10 @@ CONTROL_INNER_X = -9.98
 CONTROL_Y_MIN, CONTROL_Y_MAX = 1.55, 16.75
 CONTROL_LINER_BOTTOM = PCB_BOTTOM + PCB_THICKNESS
 CONTROL_LINER_THICKNESS = 0.90
-CONTROL_OUTER_GUARD_TOP = 7.10
+CONTROL_GUARD_TOP = CONTROL_LINER_BOTTOM + 2.01  # U18 RESET plunger, Z=7.34616
+CONTROL_GUARD_X = -19.00  # 0.59 mm clear of SW1 leads
+CONTROL_GUARD_GAP = 0.22
+CONTROL_ROOF_GUSSETS = False  # Match the existing printed lid
 SNAP_STATIONS = (-20.0, -9.5, 22.5)
 FRONT_SNAP_STATIONS = (-11.8, 11.8)
 SNAP_HALF_WIDTH = 2.40
@@ -145,7 +148,12 @@ def tray():
     body -= usb_profile()
     body -= box(USB_LEFT + 0.10, USB_RIGHT - 0.10, 26, 33, USB_Z, SEAM + 0.10)
     body -= box(TERMINAL_LEFT, HEADER_RIGHT, -32, -28.15, 5.05, SEAM + 0.10)
-    body -= prism(control_opening(), CONTROL_OUTER_GUARD_TOP, SEAM + 0.10)
+    body -= prism(control_opening(), CONTROL_GUARD_TOP, SEAM + 0.10)
+    # Carry the full tray wall up to the button. Leave room for the lid lip
+    # at both ends and stop outside the PCB so it can still drop straight in.
+    body += box(-WIDTH / 2, -WIDTH / 2 + TRAY_WALL_THICKNESS,
+                CONTROL_Y_MIN + CONTROL_GUARD_GAP, CONTROL_Y_MAX - CONTROL_GUARD_GAP,
+                LAP_FLOOR - 0.05, CONTROL_GUARD_TOP)
 
     # Leave a small closing clearance above the hook's retaining face.
     seat = box(20.40, 21.18, -SNAP_CLEAR_HALF_WIDTH, SNAP_CLEAR_HALF_WIDTH, 5.89, 6.75)
@@ -170,6 +178,22 @@ def control_opening():
     return rounded_rectangle(
         CONTROL_INNER_X - outer_x, CONTROL_Y_MAX - CONTROL_Y_MIN, 1.25
     ).translate(((CONTROL_INNER_X + outer_x) / 2, (CONTROL_Y_MIN + CONTROL_Y_MAX) / 2))
+
+
+def control_guard():
+    """Bridge the ends of the liner above the PCB edge, level with RESET."""
+    x0 = -WIDTH / 2 + TRAY_WALL_THICKNESS + CONTROL_GUARD_GAP
+    y0, y1 = CONTROL_Y_MIN, CONTROL_Y_MAX
+    # Round the two inside corners where the bridge meets the end walls.
+    radius = 0.60
+    notch = rounded_rectangle(
+        CONTROL_INNER_X - CONTROL_GUARD_X, y1 - y0 + 0.10, radius
+    ).translate(((CONTROL_INNER_X + CONTROL_GUARD_X) / 2, (y0 + y1) / 2))
+    # Embed both ends in the liner to avoid coincident faces at the joins.
+    band = CrossSection.square((CONTROL_GUARD_X + radius - x0, y1 - y0 + 0.40)).translate(
+        (x0, y0 - 0.20)
+    )
+    return prism(band - notch, CONTROL_LINER_BOTTOM + 0.25, CONTROL_GUARD_TOP)
 
 
 def top_controls(body):
@@ -198,8 +222,10 @@ def top_controls(body):
         foot = box(x0, x1, y0, y1, ROOF_UNDERSIDE - 1.20, ROOF_UNDERSIDE - 1.16)
         root = box(x0 - 0.50, x1 + 0.50, y0 - 0.50, y1 + 0.50,
                    ROOF_UNDERSIDE - 0.04, support_top)
-        liner += (foot + root).hull()
+        if CONTROL_ROOF_GUSSETS:
+            liner += (foot + root).hull()
     body = (body + liner) - prism(opening, CONTROL_LINER_BOTTOM - 0.10, through_top)
+    body += control_guard()
 
     # Individual channels hide the PCB and leave space above the LED packages.
     throat_start = LED_GUIDE_BOTTOM - 0.06
