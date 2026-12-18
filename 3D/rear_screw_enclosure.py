@@ -1,73 +1,54 @@
-"""Generate the two enclosure shell STLs. Requires numpy and manifold3d.
+"""Build the JLINKV9 enclosure with hidden snaps and optional countersunk screws.
 
-All dimensions are mm. Parts share the assembly coordinates. Exported lid
-is flipped with its exterior face down for printing.
+Dimensions in millimeters. The tray is built exterior down. The lid shares
+assembly coordinates until export. Requires NumPy and manifold3d 3.5.5.
 """
 from pathlib import Path
 
 import numpy as np
 from manifold3d import CrossSection, Manifold
-from rear_screw_engraving import engrave_top
 
 DIRECTORY = Path(__file__).resolve().parent
-
-WIDTH, LENGTH, HEIGHT = 44.0, 61.3, 15.6
-RADIUS = 4.72
-INNER_WIDTH, INNER_LENGTH, INNER_RADIUS = 40.56, 57.96, 3.0
-FLOOR = 1.20
-SEAM = HEIGHT / 2
-LAP_FLOOR, LIP_START = SEAM - 0.89, SEAM - 0.67
 ROOF_UNDERSIDE = 14.35
-SIDE_WALL_REDUCTION = 0.30
-TRAY_WALL_THICKNESS = 1.20
-TRAY_REAR_WALL_THICKNESS = 0.90
-PCB_BOTTOM = 3.75
-PCB_THICKNESS = 1.58616
+PCB_BOTTOM, PCB_THICKNESS = 3.75, 1.58616
 MOUNT_HOLES = [
     (-17.01254, 25.71485), (16.98754, 25.71485),
     (-17.01254, -6.28521), (16.98754, -6.28521),
 ]
-POST_START = PCB_BOTTOM + PCB_THICKNESS + 0.06
-SCREW_CLEAR_D = 2.00
-HEAD_RECESS_D, HEAD_RECESS_DEPTH = 4.0, 2.30
-# 90-degree included angle: axial cone length equals the radius change.
-HEAD_CONE_LENGTH = (HEAD_RECESS_D - SCREW_CLEAR_D) / 2
-PILOT_D, PILOT_END = 1.60, 10.25  # Blind pilot for 2 mm plastic self-tapping screws
 PCB_SUPPORTS = ((14.0, -24.5), (-14.5, -20.8))
-PCB_SUPPORT_D = 3.6
+POST_START = PCB_BOTTOM + PCB_THICKNESS + 0.06
+PILOT_D, PILOT_END = 1.60, 10.25
+CLEAR_D = 2.15
 
-# Rear openings leave space to approach the mating faces from outside.
-# Give the 2x8 plug a rectangular passage, including the recessed pins.
 USB_X, USB_Z = -0.0125, 7.00616
-USB_WIDTH, USB_RADIUS = 9.54, 1.83
-USB_LEFT, USB_RIGHT = USB_X - USB_WIDTH / 2, USB_X + USB_WIDTH / 2
-TERMINAL_LEFT, TERMINAL_RIGHT, TERMINAL_CEILING = -18.65, -3.12, 14.15
-TERMINAL_ACCESS_END_Y = -26.85
-TERMINAL_ACCESS_BEVEL = 0.80
-HEADER_LEFT, HEADER_RIGHT, HEADER_CEILING = -2.24, 19.28, 11.36
-HEADER_SEAT_START_Y, HEADER_SEAT_END_Y = -22.43, -20.02
-HEADER_SEAT_Z = 10.58
-REAR_RIB_PCB_CLEARANCE = 0.23
-
-CONTROL_INNER_X = -9.98
+USB_WIDTH, USB_RADIUS = 9.74, 1.93
+TERMINAL_LEFT, TERMINAL_RIGHT = -18.50, -3.11
+# H9 pin centres span X -0.47748 .. 17.30252 and Z 6.56616 .. 9.10616.
+# Allow 0.22 .. 0.27 around an array of sixteen 2.54 mm square housings.
+HEADER_LEFT, HEADER_RIGHT = -1.97, 18.80
+REAR_SILL, HEADER_CEILING = 5.05, 10.64
 CONTROL_Y_MIN, CONTROL_Y_MAX = 1.55, 16.75
-CONTROL_LINER_BOTTOM = PCB_BOTTOM + PCB_THICKNESS
-CONTROL_LINER_THICKNESS = 0.90
-CONTROL_GUARD_TOP = CONTROL_LINER_BOTTOM + 2.01  # U18 RESET plunger, Z=7.34616
-CONTROL_GUARD_X = -19.00  # 0.59 mm clear of SW1 leads
-CONTROL_GUARD_GAP = 0.22
-CONTROL_ROOF_GUSSETS = False  # Match the existing printed lid
-SNAP_STATIONS = (-20.0, -9.5, 22.5)
-FRONT_SNAP_STATIONS = (-11.8, 11.8)
-SNAP_HALF_WIDTH = 2.40
-SNAP_CLEAR_HALF_WIDTH = SNAP_HALF_WIDTH + 0.30
-DIP_SWITCH_YS = (7.0, 9.54, 12.08, 14.62)
+CONTROL_GUARD_TOP = PCB_BOTTOM + PCB_THICKNESS + 2.01
 LED_X_GROUPS = (
     (-12.999, -11.385, -9.738, -8.092),
     (7.747, 9.406, 11.059, 12.719),
 )
 LED_Y = 26.186
-LED_GUIDE_BOTTOM = 7.40  # 1.50 mm above the modeled LED package tops
+
+WIDTH, LENGTH = 43.72, 60.46
+CORNER_RADIUS = 4.30
+WALL = 1.08
+FLOOR, HEIGHT = WALL, ROOF_UNDERSIDE + WALL
+FRONT_SEAM, SEAM = 7.80, 9.60
+STEP_Y = 24.60
+STATIONS = (-12.25, 21.45)
+ARM_WIDTH, ENGAGEMENT = 3.20, 0.38
+INNER_FACE = 20.20
+ARM_OUTER, ARM_INNER = 19.92, 18.82
+TIP_Z, RAMP_END = 6.34, 7.00
+SHOULDER, RELEASE_SLOPE = 8.36, 0.60
+WINDOW_CEILING = SHOULDER + 0.14
+WINDOW_HALF, CATCH_HALF = 1.95, 3.05
 
 
 def rounded_rectangle(width, length, radius):
@@ -84,15 +65,6 @@ def rounded_rectangle(width, length, radius):
     return CrossSection([np.asarray(corners)])
 
 
-def outer(inset=0):
-    return rounded_rectangle(WIDTH - 2 * inset, LENGTH - 2 * inset, RADIUS - inset)
-
-
-INNER = rounded_rectangle(INNER_WIDTH, INNER_LENGTH, INNER_RADIUS)
-# Thin the sidewalls inward while retaining the original mating rim profile.
-WALL_CAVITY = INNER.offset(SIDE_WALL_REDUCTION)
-
-
 def prism(section, start, end):
     return section.extrude(end - start).translate((0, 0, start))
 
@@ -105,229 +77,160 @@ def cylinder(cx, cy, diameter, start, end):
     return Manifold.cylinder(end - start, diameter / 2, circular_segments=72).translate((cx, cy, start))
 
 
-def pocket(x0, x1, y0, y1, ceiling):
-    return box(x0, x1, y0, y1, LIP_START - 0.3, ceiling)
+def usb_opening(open_top=False):
+    """Capsule in XZ, open above the centreline for vertical board insertion."""
+    half_run = USB_WIDTH / 2 - USB_RADIUS
+    profile = CrossSection.square((2 * half_run, 2 * USB_RADIUS), center=True)
+    for x in (-half_run, half_run):
+        profile += CrossSection.circle(USB_RADIUS, 96).translate((x, 0))
+    if open_top:
+        # Straight sides above the centreline let the PCB drop in vertically.
+        profile += CrossSection.square((USB_WIDTH, 3)).translate((-USB_WIDTH / 2, 0))
+    return profile.extrude(7).rotate((90, 0, 0)).translate((USB_X, 33, USB_Z))
 
 
-def usb_profile():
-    run = USB_WIDTH - 2 * USB_RADIUS
-    shape = CrossSection.square((run, 2 * USB_RADIUS), center=True)
-    for x in (-run / 2, run / 2):
-        shape += CrossSection.circle(USB_RADIUS, 96).translate((x, 0))
-    shape = shape.translate((USB_X, USB_Z))
-    return shape.extrude(7).rotate((90, 0, 0)).translate((0, 33, 0))
+def perimeter(inset=0):
+    return rounded_rectangle(WIDTH - 2 * inset, LENGTH - 2 * inset, CORNER_RADIUS - inset)
 
 
-def snap_placements():
-    """Map right-wall snap geometry at Y=0 to each mounting location."""
-    for y in SNAP_STATIONS:
-        yield ((1, 0, 0, 0), (0, 1, 0, y), (0, 0, 1, 0))
-        yield ((-1, 0, 0, 0), (0, 1, 0, y), (0, 0, 1, 0))
-    front_offset = (INNER_LENGTH - INNER_WIDTH) / 2
-    for x in FRONT_SNAP_STATIONS:
-        yield ((0, -1, 0, x), (1, 0, 0, front_offset), (0, 0, 1, 0))
+def rear_opening(left, right, end_y, bottom, top):
+    """Ease the outer ends of both connector openings into the rear arcs."""
+    # The flange flares only at the curved outer edge. The straight guide
+    # behind it defines the clear width of the plug passage.
+    opening = box(left, right, -32, end_y, bottom, top)
+    # (jamb X, start Y, outward X per mm toward the rear). The openings end
+    # at different distances from the corner centres, so the bevels differ.
+    for x, y, slope in ((TERMINAL_LEFT, -29.51, -0.59), (HEADER_RIGHT, -29.20, 0.65)):
+        if x not in (left, right):
+            continue
+        # Overlap the rectangular cutter slightly at the inner end of the flare.
+        inside = x - 0.4 * slope
+        path = np.array([(inside, y + 0.4), (inside, y - 2), (x + 2 * slope, y - 2)])
+        if slope < 0:
+            path = path[::-1]
+        opening += prism(CrossSection([path]), bottom, top)
+    return opening
+
+
+def placements():
+    for y in STATIONS:
+        for sign in (1, -1):
+            yield ((sign, 0, 0, 0), (0, 1, 0, y), (0, 0, 1, 0))
 
 
 def tray():
-    cavity = prism(outer(TRAY_WALL_THICKNESS), FLOOR, LAP_FLOOR)
-    # Thin only the rear wall span below the connector openings.
-    rear_region = box(TERMINAL_LEFT, HEADER_RIGHT, -32, -28.20,
-                      FLOOR - 0.05, 5.10)
-    cavity += rear_region ^ prism(outer(TRAY_REAR_WALL_THICKNESS), FLOOR, LAP_FLOOR)
-    # Keep the original inner face locally around each snap seat.
-    seat_land = box(20.58, 21.10, -SNAP_CLEAR_HALF_WIDTH - 0.40,
-                    SNAP_CLEAR_HALF_WIDTH + 0.40, 5.62, LAP_FLOOR + 0.02)
-    for placement in snap_placements():
-        cavity -= seat_land.transform(placement)
-    body = prism(outer(), 0, SEAM) - cavity
-    body -= prism(outer(0.75), LAP_FLOOR, SEAM + 0.05)
-    # Sealant channel in the outer shoulder. The lid presents a flat mating face.
-    bead_channel = outer(0.16) - outer(0.61)
-    body -= prism(bead_channel, SEAM - 0.28, SEAM + 0.05)
+    shell = perimeter()
+    body = prism(shell, 0, SEAM) - prism(perimeter(WALL), FLOOR, SEAM + 0.1)
+    # Lower the joint around the USB end only. The sides stay continuous
+    # outside all four catches. The short step also registers the halves.
+    body -= box(-23, 23, STEP_Y, 32, FRONT_SEAM, SEAM + 0.1)
+    body -= usb_opening(open_top=True)
+    body -= rear_opening(TERMINAL_LEFT, HEADER_RIGHT, -28, REAR_SILL, SEAM + 0.1)
+    body -= box(-23, -19, CONTROL_Y_MIN, CONTROL_Y_MAX, CONTROL_GUARD_TOP, SEAM + 0.1)
 
-    body -= usb_profile()
-    body -= box(USB_LEFT + 0.10, USB_RIGHT - 0.10, 26, 33, USB_Z, SEAM + 0.10)
-    body -= box(TERMINAL_LEFT, HEADER_RIGHT, -32, -28.15, 5.05, SEAM + 0.10)
-    body -= prism(control_opening(), CONTROL_GUARD_TOP, SEAM + 0.10)
-    # Carry the full tray wall up to the button. Leave room for the lid lip
-    # at both ends and stop outside the PCB so it can still drop straight in.
-    body += box(-WIDTH / 2, -WIDTH / 2 + TRAY_WALL_THICKNESS,
-                CONTROL_Y_MIN + CONTROL_GUARD_GAP, CONTROL_Y_MAX - CONTROL_GUARD_GAP,
-                LAP_FLOOR - 0.05, CONTROL_GUARD_TOP)
+    # Local stops locate the PCB when the enclosure is used without screws.
+    # The stops end below every connector and above the bottom of the board.
+    for sign in (-1, 1):
+        for y in (-22, 19):
+            body += box(20.20, 21.0, y - 2, y + 2, FLOOR - 0.05, 5.0).translate(
+                (0 if sign > 0 else -41.20, 0, 0))
+        for x in (-10, 10):
+            body += box(x - 2, x + 2, 28.90, 29.5, FLOOR - 0.05, 5.0).translate(
+                (0, 0 if sign > 0 else -58.40, 0))
 
-    # Leave a small closing clearance above the hook's retaining face.
-    seat = box(20.40, 21.18, -SNAP_CLEAR_HALF_WIDTH, SNAP_CLEAR_HALF_WIDTH, 5.89, 6.75)
-    for placement in snap_placements():
-        body -= seat.transform(placement)
+    # The blind pocket is added to the inside of a 1.08 mm skin. Its two
+    # cheeks and retaining bar are 1.10 mm wide. Nothing pierces the skin.
+    pad = box(INNER_FACE, 21, -CATCH_HALF, CATCH_HALF, 5.72, SEAM)
+    pocket = box(20, 21.1, -WINDOW_HALF, WINDOW_HALF, 5.65, WINDOW_CEILING)
+    for placement in placements():
+        body += (pad - pocket).transform(placement)
 
+    # Keep the original 4 mm head recess and 90 degree seating cone.
+    # Tie each support into the nearest wall without filling the whole corner.
     for x, y in MOUNT_HOLES:
-        body += cylinder(x, y, 4.8, FLOOR - 0.05, PCB_BOTTOM)
-        body -= cylinder(x, y, SCREW_CLEAR_D, -0.05, PCB_BOTTOM + 0.05)
-        cone_start = HEAD_RECESS_DEPTH - HEAD_CONE_LENGTH
-        head_seat = Manifold.cylinder(
-            HEAD_CONE_LENGTH, HEAD_RECESS_D / 2, SCREW_CLEAR_D / 2, 72
-        ).translate((x, y, cone_start))
-        body -= cylinder(x, y, HEAD_RECESS_D, -0.05, cone_start) + head_seat
+        seat = cylinder(x, y, 6.20, FLOOR - 0.05, PCB_BOTTOM)
+        edge = 21 if x > 0 else -21
+        seat += box(min(edge, x), max(edge, x), y - 2.0, y + 2.0, FLOOR - 0.05, PCB_BOTTOM)
+        if y > 0:
+            seat += box(min(x - 2, edge), max(x + 2, edge), y, 29.5, FLOOR - 0.05, PCB_BOTTOM)
+        body += seat ^ prism(shell, 0, PCB_BOTTOM + 0.1)
+        body -= cylinder(x, y, 4.0, -0.05, 1.30)
+        body -= Manifold.cylinder(1.0, 2.0, 1.0, 72).translate((x, y, 1.30))
+        body -= cylinder(x, y, CLEAR_D, -0.05, PCB_BOTTOM + 0.05)
     for x, y in PCB_SUPPORTS:
-        body += cylinder(x, y, PCB_SUPPORT_D, FLOOR - 0.05, PCB_BOTTOM)
+        body += cylinder(x, y, 3.0, FLOOR - 0.05, PCB_BOTTOM)
     return body
 
 
-def control_opening():
-    outer_x = -WIDTH / 2 - 2.0
-    return rounded_rectangle(
-        CONTROL_INNER_X - outer_x, CONTROL_Y_MAX - CONTROL_Y_MIN, 1.25
-    ).translate(((CONTROL_INNER_X + outer_x) / 2, (CONTROL_Y_MIN + CONTROL_Y_MAX) / 2))
-
-
-def control_guard():
-    """Bridge the ends of the liner above the PCB edge, level with RESET."""
-    x0 = -WIDTH / 2 + TRAY_WALL_THICKNESS + CONTROL_GUARD_GAP
-    y0, y1 = CONTROL_Y_MIN, CONTROL_Y_MAX
-    # Round the two inside corners where the bridge meets the end walls.
-    radius = 0.60
-    notch = rounded_rectangle(
-        CONTROL_INNER_X - CONTROL_GUARD_X, y1 - y0 + 0.10, radius
-    ).translate(((CONTROL_INNER_X + CONTROL_GUARD_X) / 2, (y0 + y1) / 2))
-    # Embed both ends in the liner to avoid coincident faces at the joins.
-    band = CrossSection.square((CONTROL_GUARD_X + radius - x0, y1 - y0 + 0.40)).translate(
-        (x0, y0 - 0.20)
-    )
-    return prism(band - notch, CONTROL_LINER_BOTTOM + 0.25, CONTROL_GUARD_TOP)
-
-
-def top_controls(body):
-    support_top = ROOF_UNDERSIDE + 0.18
-    through_top = HEIGHT + 0.10
-
-    # One rounded opening wraps from the roof down through the left wall.
-    opening = control_opening()
-    # Line the three cut edges below the roof.
-    liner_blank = opening.offset(CONTROL_LINER_THICKNESS) ^ outer()
-    liner = prism(liner_blank, CONTROL_LINER_BOTTOM, support_top)
-    liner -= prism(outer() - WALL_CAVITY.offset(-0.15), CONTROL_LINER_BOTTOM, SEAM + 0.025)
-    # Leave 1 mm over the measured tops of the RESET-side components
-    # and the DIP switch leads; the remaining liner reaches the board.
-    liner -= box(-13.80, -12.18, 0.45, 1.02, CONTROL_LINER_BOTTOM - 0.10, 6.70)
-    liner -= box(-10.20, -8.85, 2.20, 5.84, CONTROL_LINER_BOTTOM - 0.10, 7.39)
-    liner -= box(-10.20, -8.85, 5.84, 15.62, CONTROL_LINER_BOTTOM - 0.10, 7.73)
-    # Taper four local gussets into the roof. The opening cutter trims
-    # their inner faces, so the usable control opening keeps its profile.
-    for x0, x1, y0, y1 in (
-        (-20.05, -18.15, CONTROL_Y_MIN - 0.65, CONTROL_Y_MIN + 0.10),
-        (-20.05, -18.15, CONTROL_Y_MAX - 0.10, CONTROL_Y_MAX + 0.65),
-        (CONTROL_INNER_X - 0.55, CONTROL_INNER_X + 0.65, 2.00, 3.95),
-        (CONTROL_INNER_X - 0.55, CONTROL_INNER_X + 0.65, 14.35, 16.30),
-    ):
-        foot = box(x0, x1, y0, y1, ROOF_UNDERSIDE - 1.20, ROOF_UNDERSIDE - 1.16)
-        root = box(x0 - 0.50, x1 + 0.50, y0 - 0.50, y1 + 0.50,
-                   ROOF_UNDERSIDE - 0.04, support_top)
-        if CONTROL_ROOF_GUSSETS:
-            liner += (foot + root).hull()
-    body = (body + liner) - prism(opening, CONTROL_LINER_BOTTOM - 0.10, through_top)
-    body += control_guard()
-
-    # Individual channels hide the PCB and leave space above the LED packages.
-    throat_start = LED_GUIDE_BOTTOM - 0.06
-    throat_length = 1.0
-    for xs in LED_X_GROUPS:
-        body += box(xs[0] - 1.25, xs[-1] + 1.25,
-                    LED_Y - 1.58, LED_Y + 1.58, LED_GUIDE_BOTTOM, support_top)
-        for x in xs:
-            # Narrow the last millimeter over the LED to mask the board
-            # around the package while retaining the larger top opening.
-            throat = CrossSection.square((0.68, 1.37), center=True).extrude(
-                throat_length, scale_top=(1.20 / 0.68, 1.90 / 1.37)
-            ).translate((x, LED_Y, throat_start))
-            body -= throat + box(x - 0.60, x + 0.60, LED_Y - 0.95,
-                                 LED_Y + 0.95, throat_start + throat_length, through_top)
-    return body
-
-
-def lid_mating_rim():
-    return prism(outer(0.94) - INNER, LIP_START, SEAM + 0.06)
-
-
-def snap_arm():
-    # Profile in X/Z, extruded across the width of the arm.
-    profile = CrossSection([np.array([
-        (19.64, 5.75), (20.34, 5.75), (20.99, 6.43),
-        (20.99, 6.60), (20.34, 6.72), (20.34, 11.92),
-        (21.02, 12.55), (21.02, 13.30), (19.64, 12.40),
-    ])])
-    return profile.extrude(2 * SNAP_HALF_WIDTH).rotate((90, 0, 0)).translate(
-        (0, SNAP_HALF_WIDTH, 0)
-    )
+def arm():
+    # A straight lead-in and a sloping release face let the hooks slide
+    # out on opening. No tool has to pass through a sidewall toward the PCB.
+    x = INNER_FACE + ENGAGEMENT
+    profile = [
+        (ARM_INNER, TIP_Z), (ARM_OUTER, TIP_Z), (x, RAMP_END),
+        (x, SHOULDER - RELEASE_SLOPE * ENGAGEMENT),
+        (ARM_OUTER, SHOULDER + RELEASE_SLOPE * (INNER_FACE - ARM_OUTER)),
+    ]
+    for x, r, side in ((ARM_OUTER, 0.50, 1), (ARM_INNER, 0.55, -1)):
+        angles = np.linspace(0, np.pi / 2, 17)
+        if side < 0:
+            angles = angles[::-1]
+        profile.extend((x + side * r * (1 - np.cos(t)), ROOF_UNDERSIDE - r * (1 - np.sin(t)))
+                       for t in angles)
+    section = CrossSection([np.asarray(profile)])
+    return section.extrude(ARM_WIDTH).rotate((90, 0, 0)).translate((0, ARM_WIDTH / 2, 0))
 
 
 def lid():
-    body = prism(outer(), SEAM, HEIGHT - 0.35) - prism(
-        WALL_CAVITY, SEAM - 0.05, ROOF_UNDERSIDE
-    )
-    # The top edge tapers inward by approximately 0.35 mm.
-    top = outer().extrude(
-        0.35, scale_top=((WIDTH - 0.7) / WIDTH, (LENGTH - 0.7) / LENGTH)
-    ).translate((0, 0, HEIGHT - 0.35))
-    body += top
-    body += lid_mating_rim()
+    roof = ROOF_UNDERSIDE
+    outline = perimeter()
+    body = prism(outline, FRONT_SEAM, HEIGHT) - prism(perimeter(WALL), FRONT_SEAM - 0.1, roof)
+    body -= box(-23, 23, -32, STEP_Y + 0.18, FRONT_SEAM - 0.1, SEAM)
+    body -= usb_opening()
+    # The roof carries a short divider and side guides at the connector
+    # mouths. Leave the rest of the volume over the header empty.
+    left, right = TERMINAL_LEFT, HEADER_RIGHT
+    a, b = TERMINAL_RIGHT, HEADER_LEFT
+    # Close the visible notch under the divider at the mouth only.
+    # Step back up inside the wall to keep the PCB insertion path clear.
+    mouth_y = outline.bounds()[1]
+    divider = box(a, b, mouth_y, -20.0, REAR_SILL + 0.14, roof + 0.1)
+    body += divider - box(a - 0.1, b + 0.1, mouth_y + WALL, -19.9, 5, 5.68)
+    # Keep the lower guides clear of the tray's inner corner radii.
+    for x0, x1 in ((-19.60, left), (right, right + 1.10)):
+        body += box(x0, x1, -29.15, -21.0, SEAM, roof + 0.1)
+        body += box(x0, x1, -27.50, -21.0, 5.68, SEAM + 0.1)
+    body -= rear_opening(left, a, -24.2, 5, HEIGHT + 0.1)
+    body -= rear_opening(b, right, -22, 5, HEADER_CEILING)
 
-    # Split ports down to the bottom of the lid so it can lower over a seated PCB.
-    body -= usb_profile()
-    body -= pocket(TERMINAL_LEFT, TERMINAL_RIGHT, -32, -25.8, TERMINAL_CEILING)
-    body -= pocket(HEADER_LEFT, HEADER_RIGHT, -32, -24.5, HEADER_CEILING)
-    # Close the rear side gaps with three ribs. Keep the reduced profile
-    # through the mating envelope and reinforce the divider above the header.
-    rear_inner_face = -INNER_LENGTH / 2
-    rib_back = rear_inner_face - 0.25
-    rib_bottom = PCB_BOTTOM + PCB_THICKNESS + REAR_RIB_PCB_CLEARANCE
-    rib_top = ROOF_UNDERSIDE + 0.18
-    rib_envelope = prism(outer(0.20), rib_bottom, rib_top)
-    # Both side ribs stop at the same station. The right rib stays narrower
-    # to clear the header and its connector.
-    side_rib_end = -1.40
-    for x0, x1, rib_front in [
-        (-21.1, -18.42, side_rib_end),
-        (-3.18, -2.12, -6.85),
-        (19.12, 21.1, side_rib_end),
-    ]:
-        rib = box(x0, x1, rib_back, rib_front, rib_bottom, rib_top) ^ rib_envelope
-        rib -= prism(outer() - WALL_CAVITY.offset(-0.15), rib_bottom - 0.05, SEAM + 0.025)
-        body += rib
-    body += box(-3.18, -1.41, rib_back, -6.85, HEADER_CEILING + 0.02, rib_top)
-    # Fill the roof between the header rails. Stop above the mating envelope.
-    body += box(-2.32, 19.32, rear_inner_face - 0.10, -16.80,
-                HEADER_CEILING + 0.04, rib_top) ^ rib_envelope
-    # Lower the roof over the plastic header body, behind the mating face.
-    body += box(-1.95, 18.80, HEADER_SEAT_START_Y, HEADER_SEAT_END_Y,
-                HEADER_SEAT_Z, HEADER_CEILING + 0.20)
+    # Recess the end walls behind the seam and clear the components by SW1.
+    opening = rounded_rectangle(14.20, CONTROL_Y_MAX - CONTROL_Y_MIN, 1.25)
+    opening = opening.translate((-16.90, (CONTROL_Y_MIN + CONTROL_Y_MAX) / 2))
+    surround = opening.offset(1.10, circular_segments=96)
+    liner = prism(surround ^ outline, FRONT_SEAM, roof + 0.1)
+    body += liner - box(-24, -20.55, -2, 20, 7, SEAM)
+    for y in (CONTROL_Y_MIN - 1.10, CONTROL_Y_MAX):
+        body += box(-20.55, -11.10, y, y + 1.10, 6.10, FRONT_SEAM + 0.1)
+    body -= prism(opening, 6.0, HEIGHT + 0.1)
+    body += box(-20.55, -19.35, CONTROL_Y_MIN - 1.10, CONTROL_Y_MAX + 1.10,
+                5.65, CONTROL_GUARD_TOP)
+
+    # Retain two optically separated LED pairs per bank with hollow guides.
+    for xs in LED_X_GROUPS:
+        mid = (xs[1] + xs[2]) / 2
+        lo, hi = xs[0] - 0.65, xs[-1] + 0.65
+        body += box(lo - 1.10, hi + 1.10, LED_Y - 2.15, LED_Y + 2.15, 7.50, roof + 0.1)
+        for x0, x1 in ((lo, mid - 0.55), (mid + 0.55, hi)):
+            body -= box(x0, x1, LED_Y - 1.05, LED_Y + 1.05, 7.4, HEIGHT + 0.1)
+
     for x, y in MOUNT_HOLES:
-        body += cylinder(x, y, 4.30, POST_START, ROOF_UNDERSIDE + 0.18)
+        body += cylinder(x, y, 4.30, POST_START, roof + 0.1)
         body -= cylinder(x, y, PILOT_D, POST_START - 0.06, PILOT_END)
-        # A short lead-in guides the screw into the blind pilot bore.
-        lead = Manifold.cylinder(0.36, 1.05, PILOT_D / 2, 72)
-        body -= lead.translate((x, y, POST_START - 0.02))
-    # Keep the top opening close to the rear edge and relieve its underside
-    # so a tool can still reach the terminal buttons at an angle.
-    access_start_y = -33.5
-    terminal_access = rounded_rectangle(
-        TERMINAL_RIGHT - TERMINAL_LEFT - 0.10,
-        TERMINAL_ACCESS_END_Y - access_start_y, 0.80
-    ).translate(((TERMINAL_LEFT + TERMINAL_RIGHT) / 2,
-                 (TERMINAL_ACCESS_END_Y + access_start_y) / 2))
-    access_cut = prism(terminal_access, TERMINAL_CEILING - 0.40, HEIGHT + 0.10)
-    body -= access_cut.transform((
-        (1, 0, 0, 0),
-        (0, 1, -TERMINAL_ACCESS_BEVEL, TERMINAL_ACCESS_BEVEL * HEIGHT),
-        (0, 0, 1, 0),
-    ))
-    body = top_controls(body)
-    # Free each arm from the alignment lip so it can flex on its own.
-    relief = box(18.95, 21.30, -SNAP_CLEAR_HALF_WIDTH, SNAP_CLEAR_HALF_WIDTH, 5.45, 12.08)
-    arm = snap_arm()
-    for placement in snap_placements():
-        body -= relief.transform(placement)
-        body += arm.transform(placement)
-    return engrave_top(body, HEIGHT, LED_X_GROUPS, DIP_SWITCH_YS)
+        body -= Manifold.cylinder(0.36, 1.05, PILOT_D / 2, 72).translate((x, y, POST_START - 0.02))
+    spring = arm()
+    for placement in placements():
+        body += spring.transform(placement)
+    return body
 
 
 def write_stl(solid, path):
@@ -352,7 +255,7 @@ def write_stl(solid, path):
 
 if __name__ == "__main__":
     lower, upper = tray(), lid()
-    if (lower ^ upper).volume() > 1e-5:
+    if abs((lower ^ upper).volume()) > 1e-5:
         raise ValueError("The lid and tray overlap in assembly coordinates")
     write_stl(lower, DIRECTORY / "rear_screw_tray.stl")
     write_stl(upper.rotate((180, 0, 0)).translate((0, 0, HEIGHT)), DIRECTORY / "rear_screw_lid.stl")
