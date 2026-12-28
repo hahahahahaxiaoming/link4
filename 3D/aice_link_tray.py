@@ -23,10 +23,12 @@ from OCP.TopoDS import TopoDS
 OUT = Path(__file__).resolve().parent
 # Assembly coordinates from AICE_LINK.step. The USB-C face is at X=-1.0876.
 CX, CY = 20.32, 10.16
-X0, X1, Y0, Y1 = -1.08, 42.04, -1.28, 21.72
 IX0, IX1, IY0, IY1 = -0.18, 40.84, -0.18, 20.52
+WALL = 1.20
+X0, X1 = IX0 - WALL, IX1 + WALL
+Y0, Y1 = IY0 - WALL, IY1 + WALL
 # PCB underside and the four support faces are at Z=0.
-STANDOFF, FLOOR = 2.00, 1.30
+STANDOFF, FLOOR = 2.00, 1.80
 BED = -STANDOFF
 BOTTOM = BED - FLOOR
 USB_A_TOP = 7.950051
@@ -37,8 +39,8 @@ BOSS_R = 2.10
 PILOT_D, PILOT_DEPTH = 1.60, 2.30
 ENTRY_D, ENTRY_DEPTH = 2.10, 0.25
 # Centre along the wall, Z centre, width, height and corner radius.
-# J1 has a rounded rectangular cross section with 1.045 mm corners.
-USB_C = (10.16, 2.65, 9.34, 3.60, 1.245)
+# J1 shell is 8.94 x 3.20 mm with 1.045 mm corners. Allow 0.10 mm per side.
+USB_C = (10.16, 2.65, 9.14, 3.40, 1.145)
 USB_A = (18.23724, 4.45, 13.30, 6.10, 0.85)
 HEADER_WIDTH = 13.60
 
